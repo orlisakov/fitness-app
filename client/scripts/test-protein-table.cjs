@@ -38,8 +38,8 @@ for(const foods of [[yogurt,bread],[yogurt,cottage,egg,bread]]) {
  assert.ok(!html.includes('פער') && !html.includes('חסר'));
  if(foods.includes(egg)) {
    assert.match(html.replace(/<[^>]+>/g,''), /קוטג׳\s*\+\s*ביצה L/);
-   assert.ok(html.includes('חלבון:'));
-   assert.ok(html.includes('שומן:'));
+   assert.ok(!html.includes('חלבון:'));
+   assert.ok(!html.includes('שומן:'));
  }
 }
 console.log('Real React table rendering: passed with legacy-only and mixed protein lists; no deficit text.');
@@ -52,7 +52,7 @@ for(const [protein,expected,grams] of [[20,'19.8','25'],[30,'28.2','100']]) {
  const html=renderToStaticMarkup(React.createElement(Table,{proteinOptions:result.groups[0].options,carbOptions:result.groups[1].options}));
  assert.ok(html.includes('קוטג 5%'));
  assert.ok(html.includes('2 ביצים, רק צהוב אחד'));
- assert.ok(html.includes(expected));assert.ok(html.includes(grams));
+ assert.ok(!html.includes('חלבון:') && !html.includes('שומן:'));assert.ok(html.includes(grams));
  assert.ok(!html.includes('פער') && !html.includes('חסר'));
 }
-console.log('Photographed egg packet + updated cottage: real React table shows correct quantities and protein at 20g and 30g ceilings.');
+console.log('Photographed egg packet + updated cottage: real React table keeps correct quantities without per-option protein/fat labels.');

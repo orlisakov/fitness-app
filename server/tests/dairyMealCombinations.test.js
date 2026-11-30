@@ -145,13 +145,13 @@ test('20 through 45g protein ceilings and different fat ceilings never exceeded'
     }
   }
 });
-test('website and PDF show actual protein and fat, never a deficit',()=>{
+test('website and PDF keep portions without per-option macros or deficits',()=>{
   const fs=require('node:fs'), path=require('node:path');
   const source=fs.readFileSync(path.join(__dirname,'../../client/src/pages/PersonalMenu.jsx'),'utf8');
   assert.ok(!source.includes('targetGaps'));
   assert.ok(!source.includes('פער חלבון'));
-  assert.ok(source.includes('fmt(p.nutrition.protein, 1)'));
-  assert.ok(source.includes('fmt(p.nutrition.fat, 1)'));
+  assert.ok(!source.includes('fmt(p.nutrition.protein, 1)'));
+  assert.ok(!source.includes('fmt(p.nutrition.fat, 1)'));
 });
 
 test('existing protein choices survive when none of the requested pairs exist',()=>{

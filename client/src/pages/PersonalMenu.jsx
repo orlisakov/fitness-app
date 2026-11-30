@@ -526,7 +526,7 @@ export default function PersonalMenu({ traineeData }) {
         const c = carbOptions[i] || {};
         rows.push([
           mirrorLines(comboToMultiline(p?.displayText || "")),
-          mirrorLines(comboToMultiline((p?.food?.name || "") + (p?._composite === "dairy_protein_portion" ? `\nחלבון: ${fmt(p.nutrition.protein, 1)} ג׳ | שומן: ${fmt(p.nutrition.fat, 1)} ג׳` : ""))),
+          mirrorLines(comboToMultiline(p?.food?.name || "")),
           mirrorLines(comboToMultiline(c?.displayText || "")),
           mirrorLines(comboToMultiline(c?.food?.name || "")),
         ]);
@@ -1063,11 +1063,7 @@ export default function PersonalMenu({ traineeData }) {
             return (
               <tr key={i}>
                 <td className="amount">{renderCombo(p?.displayText || "")}</td>
-                <td>{renderCombo(p?.food?.name || "")}
-                  {p?._composite === "dairy_protein_portion" && <div style={{fontSize: "0.9em", marginTop: 6}}>
-                    חלבון: {fmt(p.nutrition.protein, 1)} ג׳ · שומן: {fmt(p.nutrition.fat, 1)} ג׳<br />
-                  </div>}
-                </td>
+                <td>{renderCombo(p?.food?.name || "")}</td>
                 <td className="amount">{renderCombo(c?.displayText || "")}</td>
                 <td>{renderCombo(c?.food?.name || "")}</td>
               </tr>
