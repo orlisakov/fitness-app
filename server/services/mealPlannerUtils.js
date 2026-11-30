@@ -1,3 +1,4 @@
+const buildDairyProteinPortions = require("./dairyProteinPortions");
 // server/services/mealPlannerUtils.js
 
 /* ===================== Utils ===================== */
@@ -1911,6 +1912,30 @@ class RuleBasedPlanner {
 
   // ===== BREAKFAST (dominant+fat ceiling) =====
   buildBreakfastTemplate(mealType, totalTargets) {
+    if (!this.prefs?.isVegan) {
+      const proteinOptions = buildDairyProteinPortions({
+        foods: this.foods, targets: totalTargets, mealType,
+        helpers: {
+          macros: getEffectiveMacros, display: getDisplayText,
+          isFish: f => hasFlag(f, "flag_fish") && !this.prefs.isVegetarian,
+          isEgg: f => hasFlag(f, "flag_egg"),
+          suitable: (f, meal) => bySuitability(meal, 4)(f),
+          safe: f => safeMatches(f, this.prefs),
+        },
+      });
+      const carbsOptions = this.buildGroupOptionsDominantWithFatCeil(
+        this.pool(f => bySuitability(mealType, 4)(f) && inCats(f, ["carbs_breakfast", "carbs_bread", "carbs_pita", "carbs_main"])),
+        "carbs", totalTargets.carbs, totalTargets.fat, 30,
+      );
+      return {
+        mode: "variety", targets: totalTargets, proteinPortionMode: true,
+        header: mealType === "dinner" ? "ערב — גרסה חלבית" : undefined,
+        groups: [
+          { key: "prot_breakfast", title: "מנת חלבון — בחרי אפשרות אחת", options: proteinOptions, selected: proteinOptions[0] },
+          { key: "breads", title: "פחמימה — בחרי אפשרות אחת", options: carbsOptions, selected: carbsOptions[0] },
+        ],
+      };
+    }
     const fatCeil = Math.max(0, toNumber(totalTargets.fat, 0));
 
     const protPool = this.getBreakfastProteinPool();

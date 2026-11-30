@@ -526,7 +526,7 @@ export default function PersonalMenu({ traineeData }) {
         const c = carbOptions[i] || {};
         rows.push([
           mirrorLines(comboToMultiline(p?.displayText || "")),
-          mirrorLines(comboToMultiline(p?.food?.name || "")),
+          mirrorLines(comboToMultiline((p?.food?.name || "") + (p?._composite === "dairy_protein_portion" ? `\nחלבון: ${fmt(p.nutrition.protein, 1)} ג׳ | שומן: ${fmt(p.nutrition.fat, 1)} ג׳` : ""))),
           mirrorLines(comboToMultiline(c?.displayText || "")),
           mirrorLines(comboToMultiline(c?.food?.name || "")),
         ]);
@@ -832,6 +832,9 @@ export default function PersonalMenu({ traineeData }) {
           const breads =
             meal?.groups?.find((g) => g.key === "breads")?.options || [];
 
+          if (meal?.proteinPortionMode) {
+            y = drawTable({headRows: [[mirror("הנחיה")]], body: [[mirror("מנת החלבון מחושבת לפי חלבון ושומן בלבד, ללא החלבון מהלחם. בחרי מנת חלבון אחת ופחמימה אחת.")]], startY: y + 2});
+          }
           if (eggs)
             prot = prot.concat([
               { food: eggs.food, displayText: eggs.displayText },
@@ -1060,7 +1063,11 @@ export default function PersonalMenu({ traineeData }) {
             return (
               <tr key={i}>
                 <td className="amount">{renderCombo(p?.displayText || "")}</td>
-                <td>{renderCombo(p?.food?.name || "")}</td>
+                <td>{renderCombo(p?.food?.name || "")}
+                  {p?._composite === "dairy_protein_portion" && <div style={{fontSize: "0.9em", marginTop: 6}}>
+                    חלבון: {fmt(p.nutrition.protein, 1)} ג׳ · שומן: {fmt(p.nutrition.fat, 1)} ג׳<br />
+                  </div>}
+                </td>
                 <td className="amount">{renderCombo(c?.displayText || "")}</td>
                 <td>{renderCombo(c?.food?.name || "")}</td>
               </tr>
@@ -1091,6 +1098,10 @@ export default function PersonalMenu({ traineeData }) {
         <SectionTitle>{title}</SectionTitle>
         {t && <TargetsRow t={t} />}
 
+        {meal?.proteinPortionMode && <>
+          <p>בחרי מנת חלבון אחת מהעמודה הימנית ופחמימה אחת מהעמודה השמאלית. מנת החלבון מחושבת לפי החלבון והשומן שלה בלבד, ללא החלבון מהלחם.</p>
+          {!prot.length && <p role="status">לא נמצאה מנת חלבון באילוצים שהוגדרו. פני למאמנת לבדיקת המוצרים וכמויות ההגשה.</p>}
+        </>}
         <DualGroupTable
           proteinTitle="חלבון - בחרי אחד"
           carbTitle="פחמימה - בחרי אחד"
