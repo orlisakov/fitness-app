@@ -832,9 +832,6 @@ export default function PersonalMenu({ traineeData }) {
           const breads =
             meal?.groups?.find((g) => g.key === "breads")?.options || [];
 
-          if (meal?.proteinPortionMode) {
-            y = drawTable({headRows: [[mirror("הנחיה")]], body: [[mirror("מנת החלבון מחושבת לפי חלבון ושומן בלבד, ללא החלבון מהלחם. בחרי מנת חלבון אחת ופחמימה אחת.")]], startY: y + 2});
-          }
           if (eggs)
             prot = prot.concat([
               { food: eggs.food, displayText: eggs.displayText },
@@ -1095,7 +1092,6 @@ export default function PersonalMenu({ traineeData }) {
         {t && <TargetsRow t={t} />}
 
         {meal?.proteinPortionMode && <>
-          <p>בחרי מנת חלבון אחת מהעמודה הימנית ופחמימה אחת מהעמודה השמאלית. מנת החלבון מחושבת לפי החלבון והשומן שלה בלבד, ללא החלבון מהלחם.</p>
           {!prot.length && <p role="status">לא נמצאה מנת חלבון באילוצים שהוגדרו. פני למאמנת לבדיקת המוצרים וכמויות ההגשה.</p>}
         </>}
         <DualGroupTable
