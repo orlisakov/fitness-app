@@ -1912,8 +1912,7 @@ class RuleBasedPlanner {
 
   // ===== BREAKFAST (dominant+fat ceiling) =====
   buildBreakfastTemplate(mealType, totalTargets) {
-    if (!this.prefs?.isVegan) {
-      const proteinOptions = buildDairyProteinPortions({
+    const dairyCombinations = !this.prefs?.isVegan ? buildDairyProteinPortions({
         foods: this.foods, targets: totalTargets, mealType,
         helpers: {
           macros: getEffectiveMacros, display: getDisplayText,
@@ -1922,20 +1921,7 @@ class RuleBasedPlanner {
           suitable: (f, meal) => bySuitability(meal, 4)(f),
           safe: f => safeMatches(f, this.prefs),
         },
-      });
-      const carbsOptions = this.buildGroupOptionsDominantWithFatCeil(
-        this.pool(f => bySuitability(mealType, 4)(f) && inCats(f, ["carbs_breakfast", "carbs_bread", "carbs_pita", "carbs_main"])),
-        "carbs", totalTargets.carbs, totalTargets.fat, 30,
-      );
-      return {
-        mode: "variety", targets: totalTargets, proteinPortionMode: true,
-        header: mealType === "dinner" ? "ערב — גרסה חלבית" : undefined,
-        groups: [
-          { key: "prot_breakfast", title: "מנת חלבון — בחרי אפשרות אחת", options: proteinOptions, selected: proteinOptions[0] },
-          { key: "breads", title: "פחמימה — בחרי אפשרות אחת", options: carbsOptions, selected: carbsOptions[0] },
-        ],
-      };
-    }
+      }) : [];
     const fatCeil = Math.max(0, toNumber(totalTargets.fat, 0));
 
     const protPool = this.getBreakfastProteinPool();
@@ -1959,18 +1945,18 @@ class RuleBasedPlanner {
 
     // --- Eggs + White Cheese: choose a single combo (prefer strict) ---
     const eggsCheeseCombo = buildEggsWhiteCheeseStrictCombo(
-      this.foods,
+      this.foods.filter(f => !hasFlag(f, "flag_egg") || (f.servingInfo?.baseUnit === "piece" && Number(f.servingInfo?.baseQuantity) === 1 && !/(?:צהוב|חלמון)\s*(?:אחד|1)/.test(f.name || ""))),
       totalTargets.protein,
       fatCeil,
       this.prefs,
     );
     const eggsCheeseFlex = buildEggsWithWhiteCheeseCombo(
-      this.foods,
+      this.foods.filter(f => !hasFlag(f, "flag_egg") || (f.servingInfo?.baseUnit === "piece" && Number(f.servingInfo?.baseQuantity) === 1 && !/(?:צהוב|חלמון)\s*(?:אחד|1)/.test(f.name || ""))),
       totalTargets.protein,
       fatCeil,
       this.prefs,
     );
-    let eggsComboToUse = eggsCheeseCombo || eggsCheeseFlex || null;
+    let eggsComboToUse = eggsCheeseFlex || null;
 
     // ➜ טונה במים + כף מיונז
     const tunaMayo = buildTunaMayoCombo(
@@ -2055,12 +2041,23 @@ class RuleBasedPlanner {
     }
     /* END FIX */
 
+    // Combinations supplement existing choices; never replace the protein pool.
+    // Keep the existing food/category compatibility for older database entries.
+    proteinOptions.unshift(...dairyCombinations);
+    for (let i = proteinOptions.length - 1; !this.prefs?.isVegan && i >= 0; i--) {
+      const nut = proteinOptions[i].nutrition;
+      if (proteinOptions[i].food?.isActive === false || !nut || !Number.isFinite(nut.protein) || !Number.isFinite(nut.fat) ||
+          nut.protein > totalTargets.protein + 1e-7 || nut.fat > fatCeil + 1e-7) {
+        proteinOptions.splice(i, 1);
+      }
+    }
     const finalProtein = proteinOptions[0] || null;
     const finalCarbs = carbsOptions[0] || null;
 
     return {
       mode: "variety",
       header: mealType === "dinner" ? "ערב — גרסה חלבית" : undefined,
+      proteinPortionMode: !this.prefs?.isVegan,
       targets: totalTargets,
       groups: [
         {

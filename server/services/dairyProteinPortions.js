@@ -14,7 +14,8 @@ module.exports = function buildDairyProteinPortions({ foods, targets, mealType, 
   const score = n => (T.protein-n.protein)*1000 + (T.fat-n.fat);
   const id = f => String(f._id || f.id || f.name);
   const valid = f => f.isActive !== false && safe(f) && suitable(f,mealType) && keys.every(k => Number.isFinite(macros(f)[k]) && macros(f)[k]>=0);
-  const pack = (f,q,n = times(macros(f),q),text = `${f.name}: ${display(f,q)}`) => ({foodId:id(f),name:f.name,quantity:q,displayText:text,nutrition:n});
+  const servingText = (f,q) => f.servingInfo?.baseUnit === 'piece' && /גביע/.test(f.servingInfo?.displayName || '') ? `${q} ${f.servingInfo.displayName}` : display(f,q);
+  const pack = (f,q,n = times(macros(f),q),text = `${f.name}: ${servingText(f,q)}`) => ({foodId:id(f),name:f.name,quantity:q,displayText:text,nutrition:n});
   const quantities = f => {
     const c=f.constraints || {};
     const lo=Number(c.minServing ?? .5), hi=Number(c.maxServing ?? 5), step=Number(c.increment ?? .5);
@@ -22,7 +23,8 @@ module.exports = function buildDairyProteinPortions({ foods, targets, mealType, 
     const out=[];
     for(let i=Math.ceil((lo-1e-9)/step); i*step<=hi+1e-9; i++) {
       const q=Number((i*step).toFixed(8));
-      if(f.servingInfo?.baseUnit==='piece' && !Number.isInteger(q)) continue;
+      // A piece may be a 250g tub: fractional servings follow its configured step.
+      // Whole eggs are handled separately below and never split.
       const p=pack(f,q); if(fits(p.nutrition)) out.push(p);
     }
     return out;
@@ -46,7 +48,15 @@ module.exports = function buildDairyProteinPortions({ foods, targets, mealType, 
   ]);
   const proteinFoods=foods.filter(f => valid(f) && kind(f) && macros(f).protein>0)
     .map(f => ({id:id(f),items:quantities(f),kind:kind(f)}));
-  const eggs=foods.filter(f => valid(f) && isEgg(f) && !/חלבון|חלמון|white|yolk/i.test(f.name) && f.servingInfo?.baseUnit==='piece' && Number(f.servingInfo.baseQuantity)===1);
+  // A ready-made egg serving already includes its whites and one yolk.
+  // Do not multiply it by the egg count or subtract a yolk a second time.
+  const isPreparedEgg = f => /(?:צהוב|חלמון)\s*(?:אחד|1)(?:\s|$|[,.)])/i.test(f.name || '');
+  for (const f of foods.filter(f => valid(f) && isEgg(f) && isPreparedEgg(f))) {
+    const items=quantities(f).filter(p => p.quantity === 1)
+      .map(p => ({...p,displayText:`${f.name}: מנה אחת`}));
+    proteinFoods.push({id:id(f),items,kind:'egg'});
+  }
+  const eggs=foods.filter(f => valid(f) && isEgg(f) && !isPreparedEgg(f) && !/חלבון|חלמון|white|yolk/i.test(f.name) && f.servingInfo?.baseUnit==='piece' && Number(f.servingInfo.baseQuantity)===1);
   for (const f of eggs) {
     const c=f.constraints || {}, items=[];
     for(let count=1;count<=4;count++) {
