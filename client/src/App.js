@@ -1,222 +1,25 @@
-// src/App.jsx
-import React, { useState, useEffect, lazy, Suspense } from "react";
-import { Routes, Route, Navigate, useNavigate } from "react-router-dom";
-import { warmupBackend } from "./utils/warmup";
-
-import ResourcesLibrary from "./pages/ResourcesLibrary";
-import ResourcesManage from "./pages/ResourcesManage";
-import DashboardLayout from "./components/DashboardLayout";
-import DashboardCoach from "./pages/DashboardCoach";
-import DashboardTrainee from "./pages/DashboardTrainee";
-import CoachWorkouts from "./pages/CoachWorkouts";
-import TraineeWorkouts from "./pages/TraineeWorkouts";
-import ManageFoods from "./pages/ManageFoods";
-import TraineeDetailsForm from "./components/TraineeDetailsForm";
-import Login from "./Login";
-import Register from "./Register";
-import config from "./config";
-
-// ✅ LAZY (בלי import רגיל שלהם!)
-const PersonalMenu = lazy(() => import("./pages/PersonalMenu"));
-const TraineeHomePage = lazy(() => import("./pages/TraineeHomePage"));
-
-export default function App() {
-  const [user, setUser] = useState(null);
-  const [userLoading, setUserLoading] = useState(true);
-  const navigate = useNavigate();
-  console.log("API BASE:", config.apiBaseUrl);
-
-  useEffect(() => {
-    warmupBackend();
-  }, []);
-
-  useEffect(() => {
-    const token =
-      sessionStorage.getItem("token") || localStorage.getItem("token");
-    if (!token) {
-      setUser(null);
-      setUserLoading(false);
-      return;
-    }
-
-    fetch(`${config.apiBaseUrl}/api/auth/me`, {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then((res) => (res.ok ? res.json() : Promise.reject()))
-      .then((me) => setUser(me.user || me))
-      .catch(() => setUser(null))
-      .finally(() => setUserLoading(false));
-  }, []);
-
-  const handleLogin = (data) => {
-    // חשוב: לשמור token נקי
-    const cleanToken = String(data.token || "").replace(/^Bearer\s+/i, "");
-    sessionStorage.setItem("token", cleanToken);
-    localStorage.setItem("token", cleanToken);
-    setUser(data.user || null);
-  };
-
-  const handleLogout = () => {
-    // מוחקים הכול
-    sessionStorage.removeItem("token");
-    localStorage.removeItem("token");
-    localStorage.removeItem("user");
-
-    // חשוב: מעדכנים state כדי שכל האפליקציה תדע שיצאת
-    setUser(null);
-    setUserLoading(false);
-
-    // ניווט ללוגין
-    navigate("/login", { replace: true });
-  };
-
-  // ✅ רכיב ביניים למניעת גישה לפי תפקיד
-  const RequireRole = ({ allow, element }) => {
-    if (userLoading) return <div dir="rtl">טוען…</div>;
-    return user && allow.includes(user.role) ? (
-      element
-    ) : (
-      <Navigate to="/" replace />
-    );
-  };
-
-  // ✅ עטיפה ל-Lazy routes (כדי שיהיה "טוען…" ולא מסך לבן)
-  const LazyWrap = ({ children }) => (
-    <Suspense fallback={<div dir="rtl">טוען…</div>}>{children}</Suspense>
-  );
-
-  return (
-    <Routes>
-      {/* דפים ציבוריים */}
-      <Route
-        path="/login"
-        element={
-          user ? <Navigate to="/" replace /> : <Login onLogin={handleLogin} />
-        }
-      />
-      <Route
-        path="/register"
-        element={
-          user ? (
-            <Navigate to="/" replace />
-          ) : (
-            <Register onRegister={handleLogin} />
-          )
-        }
-      />
-
-      {/* דפי משתמש ספציפיים */}
-      <Route
-        path="trainees/:id"
-        element={
-          <RequireRole allow={["coach"]} element={<TraineeDetailsForm />} />
-        }
-      />
-
-      {/* דשבורד ראשי */}
-      <Route
-        path="/"
-        element={<DashboardLayout onLogout={handleLogout} user={user} />}
-      >
-        {/* Index route */}
-        <Route
-          index
-          element={
-            userLoading ? (
-              <div dir="rtl">טוען…</div>
-            ) : user ? (
-              user.role === "coach" ? (
-                <DashboardCoach user={user} />
-              ) : (
-                <Navigate to="/trainee-home" replace />
-              )
-            ) : (
-              <Navigate to="/login" replace />
-            )
-          }
-        />
-
-        {/* דף הבית של המתאמנת (Lazy) */}
-        <Route
-          path="trainee-home"
-          element={
-            <RequireRole
-              allow={["trainee"]}
-              element={
-                <LazyWrap>
-                  <TraineeHomePage user={user} />
-                </LazyWrap>
-              }
-            />
-          }
-        />
-
-        {/* דשבורד המתאמנת */}
-        <Route
-          path="trainee-dashboard"
-          element={
-            <RequireRole allow={["trainee"]} element={<DashboardTrainee />} />
-          }
-        />
-
-        {/* אימונים */}
-        <Route
-          path="workouts"
-          element={
-            <RequireRole allow={["trainee"]} element={<TraineeWorkouts />} />
-          }
-        />
-        <Route
-          path="coach-workouts"
-          element={
-            <RequireRole allow={["coach"]} element={<CoachWorkouts />} />
-          }
-        />
-
-        {/* תפריט אישי (Lazy) */}
-        <Route
-          path="personal-menu"
-          element={
-            <RequireRole
-              allow={["trainee"]}
-              element={
-                <LazyWrap>
-                  <PersonalMenu traineeData={user} />
-                </LazyWrap>
-              }
-            />
-          }
-        />
-
-        {/* ניהול מזונות */}
-        <Route
-          path="manage-foods"
-          element={<RequireRole allow={["coach"]} element={<ManageFoods />} />}
-        />
-
-        {/* ניהול קבצים */}
-        <Route
-          path="resources-manage"
-          element={
-            <RequireRole allow={["coach"]} element={<ResourcesManage />} />
-          }
-        />
-        <Route
-          path="resources"
-          element={
-            <RequireRole
-              allow={["trainee", "coach"]}
-              element={<ResourcesLibrary />}
-            />
-          }
-        />
-
-        {/* Fallback */}
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Route>
-
-      {/* Fallback גלובלי */}
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
-  );
-}
+import React,{useState,useEffect} from 'react';
+import coach from './assets/couch.jpg';
+import journey from './assets/coach-before-after.jpg';
+import logo from './logo.jpg';
+const styles=`
+@import url('https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800;900&display=swap');
+html{scroll-behavior:smooth;scroll-padding-top:120px}body{margin:0!important;background:#09090b!important}*{box-sizing:border-box}.eiv{--pink:#ff1764;background:#09090b;color:#f5f4f2;font:17px/1.8 Heebo,Arial,sans-serif;overflow-x:clip}.eiv a{color:inherit;text-decoration:none}.eiv button,.eiv input{font:inherit}.eiv button{cursor:pointer}.eiv h1,.eiv h2,.eiv h3,.eiv p{margin:0;font-family:inherit;color:inherit}.eiv .wrap{width:min(1220px,calc(100% - 88px));margin:auto}.eiv .demo{padding:9px 20px;background:#1c1c20;display:flex;justify-content:center;align-items:center;gap:26px;font-size:14px;color:#bfbfc6;border-bottom:1px solid #ffffff20}.eiv .colors{display:flex;align-items:center;gap:9px}.eiv .swatch{width:23px;height:23px;min-height:0;padding:0;border:3px solid #1c1c20;border-radius:50%;outline:1px solid #ffffff50}.eiv .swatch[aria-pressed=true]{outline:2px solid white}.eiv header{position:sticky;top:0;z-index:10;background:#09090bee;backdrop-filter:blur(20px);border-bottom:1px solid #ffffff20}.eiv .nav{height:96px;display:flex;align-items:center;gap:35px}.eiv .brand{margin-left:auto;display:flex;gap:14px;align-items:center}.eiv .brand img{width:85px;height:80px;object-fit:contain}.eiv .brand b{font-size:19px}.eiv .brand small{display:block;font-size:11px;letter-spacing:2px;color:#a5a5ae}.eiv nav{display:flex;gap:30px;font-size:15px}.eiv nav a:hover{color:var(--pink)}.eiv .outline{font-size:14px;padding:10px 21px;border:1px solid #ffffff60;border-radius:4px;background:none;color:white}.eiv .menu-toggle{display:none}.eiv .hero{display:grid;grid-template-columns:1.06fr 1fr;align-items:center;gap:45px;padding-top:32px;padding-bottom:40px;min-height:720px}.eiv .eyebrow{color:var(--pink);font-weight:600;font-size:14px;letter-spacing:1px;margin-bottom:24px;display:flex;gap:11px;align-items:center}.eiv .eyebrow:before{content:'';width:25px;height:2px;background:currentColor}.eiv h1{font-size:clamp(48px,5.4vw,79px);line-height:1.12;font-weight:900;letter-spacing:-3px;margin-bottom:28px}.eiv h1 em{font-style:normal;color:var(--pink)}.eiv .lead{font-size:18px;line-height:1.95;max-width:450px;color:#b8b8c0}.eiv .actions{display:flex;flex-wrap:wrap;gap:22px;align-items:center;margin-top:32px}.eiv .primary{padding:15px 30px;border:0;border-radius:4px;font-size:17px;font-weight:700;background:var(--pink);color:white;display:inline-block;transition:transform .2s}.eiv .primary:hover{transform:translateY(-3px)}.eiv .text-link{font-size:15px;border-bottom:1px solid #ffffff60;padding:6px 0}.eiv .hero-note{font-size:14px;color:#9696a0;margin-top:30px}.eiv .hero-note span{color:var(--pink);font-size:22px;margin-left:6px}.eiv .portrait{position:relative;height:640px;margin-right:10px}.eiv .portrait:before{content:'';position:absolute;inset:30px 15px 20px -15px;border:1px solid var(--pink);transform:rotate(-4deg)}.eiv .portrait img{width:100%;height:100%;object-fit:cover;object-position:50% 35%;position:relative;border-radius:3px;filter:saturate(.72)}.eiv .portrait:after{content:'';position:absolute;inset:0;background:linear-gradient(0deg,#09090b,transparent 30%)}.eiv .caption{position:absolute;bottom:32px;right:25px;z-index:1}.eiv .caption b{display:block;font-size:25px}.eiv .caption span{font-size:14px;color:#c6c6ce}.eiv .vertical{position:absolute;top:60px;left:-28px;writing-mode:vertical-rl;font-size:11px;letter-spacing:5px;color:#a0a0aa}.eiv .strip{background:#111114;border-block:1px solid #ffffff20}.eiv .promises{display:flex;justify-content:space-between;gap:22px;align-items:center;padding:25px 0;font-weight:500}.eiv .star{color:var(--pink);font-size:25px}.eiv .story{padding:110px 0;display:grid;grid-template-columns:1fr 1fr;gap:90px;align-items:center}.eiv .story h2,.eiv .results h2,.eiv .way h2{font-size:clamp(32px,3.7vw,49px);line-height:1.25;font-weight:800;letter-spacing:-1.5px;margin-bottom:26px}.eiv .story p{font-size:18px;color:#b6b6bf;margin-bottom:18px}.eiv .journey{background:#161619;padding:14px;margin:auto;max-width:410px;width:100%}.eiv .journey img{width:100%;display:block;max-height:610px;object-fit:contain}.eiv figcaption{font-size:14px;color:#b4b4bd;padding-top:10px;display:flex;justify-content:space-between}.eiv .quote{border-right:3px solid var(--pink);padding-right:22px;font-size:25px;line-height:1.5;margin-top:30px}.eiv .signature{font-size:28px;font-weight:900;color:var(--pink);margin-top:18px}.eiv .results{background:#141416;padding:85px 0}.eiv .section-head{display:flex;align-items:end;justify-content:space-between;gap:40px;margin-bottom:35px}.eiv .section-head h2{margin:0}.eiv .section-head p{max-width:310px;color:#a7a7b0;font-size:16px}.eiv .results-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:22px}.eiv .result{background:#0d0d10;border:1px solid #ffffff20;border-radius:4px;overflow:hidden}.eiv .pair{display:grid;grid-template-columns:1fr 1fr;gap:2px;background:#ffffff20;min-height:300px}.eiv .photo-slot{position:relative;background:linear-gradient(140deg,#242428,#151518);min-width:0}.eiv .photo-slot label{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:#9999a4;cursor:pointer;font-size:14px}.eiv .photo-slot img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.eiv .plus{font-size:34px;color:var(--pink);line-height:1}.eiv .slot-label{position:absolute;top:12px;right:10px;padding:3px 10px;background:#09090be0;border:1px solid #ffffff30;font-size:12px;border-radius:3px;pointer-events:none}.eiv .result-copy{padding:19px}.eiv .result-copy b{font-weight:600;font-size:17px}.eiv .result-copy p{font-size:14px;color:#92929d;margin-top:5px}.eiv .result-note{font-size:14px;color:#9999a3;margin-top:24px}.eiv .way{padding:105px 0}.eiv .ways{display:grid;grid-template-columns:repeat(3,1fr);gap:45px;margin-top:40px}.eiv .way-item{border-top:1px solid #ffffff40;padding-top:25px}.eiv .way-item svg{color:var(--pink);margin-bottom:20px}.eiv .way-item h3{font-size:23px;font-weight:700;margin-bottom:13px}.eiv .way-item p{font-size:16px;color:#aaaab5}.eiv .closing{background:var(--pink);border-radius:5px;display:flex;align-items:center;justify-content:space-between;gap:40px;padding:60px 50px;margin-bottom:85px}.eiv .closing h2{font-size:clamp(30px,3.6vw,47px);line-height:1.3;font-weight:800;letter-spacing:-1px}.eiv .closing p{margin-top:15px}.eiv .closing button{background:#09090b;color:#fff;border:0;border-radius:4px;padding:17px 32px;font-size:17px;font-weight:700;white-space:nowrap}.eiv footer{border-top:1px solid #ffffff20;padding:28px 0;color:#91919c;font-size:14px}.eiv .footer-inner{display:flex;justify-content:space-between;gap:20px;align-items:center}.eiv .footer-inner b{color:#ddd;font-size:18px}.eiv .hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}.eiv .backdrop{position:fixed;inset:0;background:#000b;z-index:100;display:grid;place-items:center;padding:24px}.eiv dialog{position:relative;inset:auto;margin:auto;border:1px solid #ffffff40;border-radius:7px;background:#19191e;color:white;padding:35px;width:100%;max-width:450px}.eiv dialog h2{font-size:26px;margin-bottom:20px}.eiv dialog p{color:#b9b9c4}.eiv dialog button{margin-top:22px}.eiv a:focus-visible,.eiv button:focus-visible{outline:3px solid white;outline-offset:5px}.eiv .skip{position:absolute;top:-100px;background:var(--pink);z-index:200;padding:12px}.eiv .skip:focus{top:0}
+@media(max-width:1000px){.eiv .wrap{width:calc(100% - 48px)}.eiv .brand span{display:none}.eiv nav{gap:18px}.eiv .nav{gap:20px}.eiv h1{font-size:58px}.eiv .portrait{height:555px}.eiv .hero{gap:25px;min-height:620px}.eiv .story{gap:45px}.eiv .pair{min-height:240px}.eiv .promises{font-size:14px}}
+@media(max-width:700px){.eiv .wrap{width:calc(100% - 36px)}.eiv .demo{font-size:12px;gap:12px;flex-wrap:wrap;padding:8px 10px}.eiv .nav{height:76px;gap:12px}.eiv .brand img{width:70px;height:65px}.eiv nav{display:none}.eiv nav.open{display:flex;flex-direction:column;align-items:center;position:absolute;top:76px;left:0;right:0;background:#141418;padding:24px;border-bottom:1px solid #ffffff20}.eiv .menu-toggle{display:block;background:none;color:white;border:1px solid #ffffff50;border-radius:4px;font-size:22px;line-height:1.3;padding:5px 10px}.eiv .outline{font-size:13px;padding:8px 10px}.eiv .hero{grid-template-columns:1fr;padding-top:35px;gap:28px}.eiv h1{font-size:55px;letter-spacing:-2.5px}.eiv .lead{font-size:17px}.eiv .eyebrow{font-size:13px;margin-bottom:20px}.eiv .actions{gap:20px;margin-top:25px}.eiv .hero-note{margin-top:20px}.eiv .portrait{height:500px;width:calc(100% - 15px);max-width:430px;margin:auto}.eiv .vertical{left:-20px}.eiv .promises{display:grid;grid-template-columns:1fr auto 1fr;gap:10px;text-align:center;padding:22px 0}.eiv .extra-star{display:none}.eiv .story{padding:65px 0;grid-template-columns:1fr;gap:35px}.eiv .story-copy{order:-1}.eiv .story h2,.eiv .results h2,.eiv .way h2{font-size:37px;letter-spacing:-1px}.eiv .story p{font-size:17px}.eiv .quote{font-size:22px}.eiv .journey{max-width:360px}.eiv .results{padding:60px 0}.eiv .section-head{display:block}.eiv .section-head p{margin-top:20px;max-width:100%}.eiv .results-grid,.eiv .ways{grid-template-columns:1fr}.eiv .pair{min-height:330px}.eiv .ways{gap:30px}.eiv .way{padding:65px 0}.eiv .closing{display:block;padding:35px 25px;margin-bottom:55px}.eiv .closing h2{font-size:34px}.eiv .closing button{width:100%;margin-top:25px}.eiv .footer-inner{align-items:start;flex-direction:column}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.eiv *{transition:none!important}}
+`;
+function Icon({type}){return <svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">{type==='strength'?<path d="M6 10v12M10 6v20M22 6v20M26 10v12M10 16h12"/>:type==='food'?<path d="M7 4v8c0 4 6 4 6 0V4M10 4v24M24 28V4c-6 3-6 13 0 13"/>:<><circle cx="16" cy="12" r="5"/><path d="M5 28v-3c0-8 22-8 22 0v3"/></>}</svg>}
+function PhotoSlot({label}){const [url,setUrl]=useState('');useEffect(()=>()=>{if(url)URL.revokeObjectURL(url)},[url]);return <div className="photo-slot">{url&&<img src={url} alt={`תמונת ${label} שנבחרה לדוגמה`}/>}<label><span className="hidden">בחירת תמונת {label} לדוגמה</span>{!url&&<><span className="plus" aria-hidden="true">+</span><span>בחירת תמונה</span></>}<input className="hidden" type="file" accept="image/*" onChange={e=>{const f=e.target.files?.[0];if(f&&f.type.startsWith('image/'))setUrl(URL.createObjectURL(f))}}/></label><span className="slot-label">{label}</span></div>}
+export default function App(){const [accent,setAccent]=useState('#ff1764');const [menu,setMenu]=useState(false);const [dialog,setDialog]=useState(false);useEffect(()=>{if(!dialog)return;const close=e=>{if(e.key==='Escape')setDialog(false)};window.addEventListener('keydown',close);return()=>window.removeEventListener('keydown',close)},[dialog]);return <div className="eiv" dir="rtl" style={{'--pink':accent}}><style>{styles}</style><a className="skip" href="#main">דילוג לתוכן</a>
+<div className="demo"><span>דוגמת עיצוב בלבד · האתר הפעיל לא משתנה</span><div className="colors"><span>נסי צבע אחר:</span>{[['#ff1764','פוקסיה'],['#eb4939','אדום קורל'],['#8755ed','סגול']].map(([color,label])=><button key={color} className="swatch" style={{background:color}} title={label} aria-label={label} aria-pressed={accent===color} onClick={()=>setAccent(color)}/>)}</div></div>
+<header><div className="nav wrap"><a className="brand" href="#main" aria-label="Eiv Fitness עמוד הבית"><img src={logo} alt="Eiv Fitness"/><span><b>Eiv’s Studio</b><small>FITNESS & LIFESTYLE</small></span></a><nav className={menu?'open':''} aria-label="ניווט ראשי">{[['#story','הסיפור שלי'],['#results','סיפורי שינוי'],['#way','הדרך שלנו']].map(([href,label])=><a key={href} href={href} onClick={()=>setMenu(false)}>{label}</a>)}</nav><a className="outline" href="https://fitness-app-iota-lime.vercel.app/login">האזור האישי שלך</a><button className="menu-toggle" aria-expanded={menu} aria-label={menu?'סגירת תפריט':'פתיחת תפריט'} onClick={()=>setMenu(!menu)}>{menu?'×':'☰'}</button></div></header>
+<main id="main"><section className="hero wrap"><div><div className="eyebrow">אימוני כוח ותזונה לנשים</div><h1>חזקה יותר.<br/>בטוחה יותר.<br/><em>בדרך שלך.</em></h1><p className="lead">זה לא רק מה שאת רואה במראה.<br/>זו התחושה שאת מסוגלת. בואי לבנות כוח, למצוא את הקצב שלך ולהפוך את השינוי לחלק מהחיים.</p><div className="actions"><a className="primary" href="#contact">בואי נתחיל את הדרך שלך</a><a className="text-link" href="#story">נעים להכיר, אני איב</a></div><p className="hero-note"><span aria-hidden="true">♡</span> ליווי אישי. צעדים קטנים. דרך שנשארת איתך.</p></div><div className="portrait"><img src={coach} alt="איב, מאמנת כושר, עם משקולות" fetchPriority="high"/><span className="vertical" dir="ltr">STRONG IN YOUR OWN WAY</span><div className="caption"><b>אני איב. הייתי שם.</b><span>ועכשיו אני כאן בשבילך.</span></div></div></section>
+<div className="strip"><div className="promises wrap"><span>אימונים שמחזקים אותך</span><span className="star" aria-hidden="true">✳</span><span>תזונה שמתאימה לחיים</span><span className="star extra-star" aria-hidden="true">✳</span><span>ליווי שרואה אותך</span></div></div>
+<section className="story wrap" id="story"><figure className="journey"><img src={journey} alt="תמונות מהמסע האישי של איב מתוך האתר הקיים" loading="lazy"/><figcaption><span>המסע האישי שלי</span><span>EIV FITNESS</span></figcaption></figure><div className="story-copy"><div className="eyebrow">מאישה לאישה</div><h2>אני מכירה את הדרך.<br/>גם את ההתחלה שלה.</h2><p>לפני שהייתי מאמנת, הייתי האישה שרצתה שינוי ולא ידעה מאיפה להתחיל. עשיתי את הדרך בעצמי, ולמדתי ששינוי אמיתי צריך להתאים גם לגוף וגם לחיים.</p><p>היום אני מלווה נשים באימוני כוח ובתזונה, עם יחס אישי, הקשבה ותוכנית שנותנת מקום לכל אחת ולקצב שלה.</p><div className="quote">השינוי מתחיל ברגע שאת בוחרת לתת לעצמך מקום.</div><div className="signature">איב.</div></div></section>
+<section className="results" id="results"><div className="wrap"><div className="section-head"><div><div className="eyebrow">כל אחת והדרך שלה</div><h2>יש מקום גם<br/>לסיפור השינוי שלך.</h2></div><p>כאן נשלב תמונות התקדמות אמיתיות של מתאמנות — עם הסיפור שמאחורי כל תהליך.</p></div><div className="results-grid">{['כוח וביטחון','התמדה לאורך זמן','תהליך אישי'].map(label=><article className="result" key={label}><div className="pair"><PhotoSlot label="בתחילת הדרך"/><PhotoSlot label="בהמשך הדרך"/></div><div className="result-copy"><b>{label}</b><p>מקום שמור לסיפור של מתאמנת</p></div></article>)}</div><p className="result-note">אפשר לבחור תמונות כדי לראות איך הן משתלבות בעיצוב. הבחירה נשארת בדפדפן בלבד, ללא שמירה או פרסום. לפני פרסום נבחר יחד תמונות עם אישור המתאמנות.</p></div></section>
+<section className="way wrap" id="way"><div className="eyebrow">פשוט, אישי, חלק מהחיים</div><h2>לא עוד התחלה חדשה.<br/>דרך שאת יכולה להמשיך בה.</h2><div className="ways">{[['strength','לגלות את הכוח שלך','אימוני כוח, התקדמות הדרגתית ותוכנית שעוזרת לך להתאמן בביטחון ולראות כמה את מסוגלת.'],['food','לאכול בדרך שמתאימה לך','תפריט אישי, מבחר אפשרויות ומאכלים שאת אוהבת. כי הדרך שלך צריכה לעבוד גם מחוץ לסטודיו.'],['personal','להרגיש שרואים אותך','מעקב מדידות, תוכנית אימונים וההתקדמות שלך במקום אחד. כדי שתמיד תדעי מה הצעד הבא.']].map(([icon,title,text])=><article className="way-item" key={icon}><Icon type={icon}/><h3>{title}</h3><p>{text}</p></article>)}</div></section>
+<section className="closing wrap" id="contact"><div><h2>את לא צריכה לעשות<br/>את כל הדרך לבד.</h2><p>נתחיל בשיחה עלייך, על המטרות שלך ועל מה שמתאים לך.</p></div><button onClick={()=>setDialog(true)}>אני רוצה לשמוע עוד</button></section></main>
+<footer><div className="footer-inner wrap"><b dir="ltr">Eiv’s Studio</b><span>אימוני כוח · תזונה · ליווי אישי</span><span>דוגמת עיצוב לעמוד הבית</span></div></footer>
+{dialog&&<div className="backdrop" onClick={()=>setDialog(false)}><dialog open aria-modal="true" aria-labelledby="dialog-title" onClick={e=>e.stopPropagation()}><h2 id="dialog-title">כאן מתחילה השיחה שלנו</h2><p>בגרסה הסופית הכפתור יפתח את הוואטסאפ או טופס ההיכרות שלך. זו תצוגת עיצוב בלבד — לא נשלחת פנייה.</p><button className="primary" autoFocus onClick={()=>setDialog(false)}>חזרה לעיצוב</button></dialog></div>}
+</div>}
