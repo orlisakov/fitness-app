@@ -42,13 +42,24 @@ const uploadPhotos = upload.fields([
   { name: "photo", maxCount: 1 },
 ]);
 
-const num = (v) => {
-  const n = parseFloat(v);
-  return Number.isFinite(n) ? n : undefined;
-};
-// Empty optional fields stay absent; invalid numeric input is rejected by Mongoose.
-const optionalNumber = (value) =>
-  value == null || String(value).trim() === "" ? undefined : Number(value);
+const measurementFields = [
+  "AbdominalCircumference", "BelowNavelCircumference", "TopCircumference",
+  "ButtockCircumference", "BodyWeight", "BodyFatPercentage", "RMR", "ArmCircumference",
+];
+function normalizeDate(value) {
+  if (typeof value !== "string") throw new Error("תאריך לא תקין");
+  let date = value;
+  if (date.includes("/")) {
+    const [d, m, y] = date.split("/");
+    date = `${y}-${m?.padStart(2, "0")}-${d?.padStart(2, "0")}`;
+  }
+  const parsed = new Date(`${date}T00:00:00Z`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+      !Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) {
+    throw new Error("תאריך לא תקין");
+  }
+  return date;
+}
 
 const toRelPath = (fname) =>
   `uploads/measurements/${fname}`.replace(/\\/g, "/");
@@ -66,23 +77,9 @@ router.post("/", (req, res) => {
       return res.status(code).json({ message: err.message || "שגיאת העלאה" });
     }
     try {
-      let {
-        traineeId,
-        date,
-        AbdominalCircumference,
-        TopCircumference,
-        ButtockCircumference,
-        BodyWeight,
-        BodyFatPercentage,
-        RMR,
-        ArmCircumference,
-      } = req.body;
-
-      if (date && date.includes("/")) {
-        const [d, m, y] = date.split("/");
-        if (d && m && y)
-          date = `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`;
-      }
+      const { traineeId } = req.body;
+      const date = normalizeDate(req.body.date);
+      const values = Object.fromEntries(measurementFields.map((field) => [field, req.body[field]]));
 
       const files = [
         ...(req.files?.photos || []),
@@ -98,13 +95,7 @@ router.post("/", (req, res) => {
       const doc = await Measurement.create({
         traineeId,
         date,
-        AbdominalCircumference: num(AbdominalCircumference),
-        TopCircumference: num(TopCircumference),
-        ButtockCircumference: num(ButtockCircumference),
-        BodyWeight: num(BodyWeight),
-        BodyFatPercentage: optionalNumber(BodyFatPercentage),
-        RMR: optionalNumber(RMR),
-        ArmCircumference: num(ArmCircumference),
+        ...values,
         imagePaths,
         imagePath: imagePaths[0] || undefined, // תאימות לאחור
       });
@@ -123,6 +114,27 @@ router.post("/", (req, res) => {
         .json({ message: "שגיאה בשמירת המדידה", error: e.message });
     }
   });
+});
+
+// Edit values only: the trainee and existing photos cannot be replaced here.
+router.patch("/:id", authMiddleware, async (req, res) => {
+  if (req.user?.role !== "coach") {
+    return res.status(403).json({ message: "עריכת מדידות זמינה למאמנת בלבד" });
+  }
+  try {
+    const doc = await Measurement.findById(req.params.id);
+    if (!doc) return res.status(404).json({ message: "המדידה לא נמצאה" });
+    if (Object.prototype.hasOwnProperty.call(req.body, "date")) {
+      doc.date = normalizeDate(req.body.date);
+    }
+    for (const field of measurementFields) {
+      if (Object.prototype.hasOwnProperty.call(req.body, field)) doc.set(field, req.body[field]);
+    }
+    await doc.save();
+    res.json(doc);
+  } catch (error) {
+    res.status(400).json({ message: "שגיאה בעדכון המדידה", error: error.message });
+  }
 });
 
 // ---------- שליפה לפי מתאמנת ----------
@@ -200,3 +212,4 @@ router.delete("/:id", authMiddleware, async (req, res) => {
 });
 
 module.exports = router;
+
