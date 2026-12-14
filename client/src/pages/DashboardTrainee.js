@@ -625,6 +625,7 @@ export default function DashboardTrainee() {
                       <tr>
                         <th>תאריך</th>
                         <th>בטן/טבור (ס״מ)</th>
+                        <th>מתחת לטבור (ס״מ)</th>
                         <th>חזה/עליון (ס״מ)</th>
                         <th>ישבן/אגן (ס״מ)</th>
                         <th>משקל (ק"ג)</th>
@@ -639,6 +640,7 @@ export default function DashboardTrainee() {
                         <tr key={i}>
                           <td>{fmtDate(m.date)}</td>
                           <td>{m.AbdominalCircumference}</td>
+                          <td>{m.BelowNavelCircumference ?? "—"}</td>
                           <td>{m.TopCircumference}</td>
                           <td>{m.ButtockCircumference}</td>
                           <td>{m.BodyWeight}</td>
@@ -714,3 +716,4 @@ export default function DashboardTrainee() {
     </div>
   );
 }
+
