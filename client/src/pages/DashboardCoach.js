@@ -120,9 +120,12 @@ export default function DashboardCoach() {
   });
 
   const [showMeasurementsModal, setShowMeasurementsModal] = useState(false);
+  const [editingMeasurementId, setEditingMeasurementId] = useState(null);
+  const [savingMeasurement, setSavingMeasurement] = useState(false);
   const [measurementData, setMeasurementData] = useState({
     date: "",
     AbdominalCircumference: "",
+    BelowNavelCircumference: "",
     TopCircumference: "",
     ButtockCircumference: "",
     BodyWeight: "",
@@ -396,9 +399,11 @@ export default function DashboardCoach() {
 
   const openMeasurementModal = async (trainee) => {
     setSelectedTrainee(trainee);
+    setEditingMeasurementId(null);
     setMeasurementData({
       date: "",
       AbdominalCircumference: "",
+    BelowNavelCircumference: "",
       TopCircumference: "",
       ButtockCircumference: "",
       BodyWeight: "",
@@ -471,8 +476,24 @@ export default function DashboardCoach() {
     }
   };
 
+  const editMeasurement = (measurement) => {
+    setEditingMeasurementId(measurement._id);
+    setMeasurementData({
+      date: normalizeDate(measurement.date),
+      ...Object.fromEntries([
+        "AbdominalCircumference", "BelowNavelCircumference", "TopCircumference",
+        "ButtockCircumference", "BodyWeight", "BodyFatPercentage", "RMR", "ArmCircumference",
+      ].map((field) => [field, measurement[field] ?? ""])),
+    });
+    setMeasurementPhotos([]);
+    setShowHistoryModal(false);
+    setShowMeasurementsModal(true);
+  };
+
   const handleMeasurementSubmit = async (e) => {
     e.preventDefault();
+    if (savingMeasurement) return;
+    setSavingMeasurement(true);
     try {
       const fd = new FormData();
       fd.append("traineeId", selectedTrainee._id);
@@ -482,6 +503,7 @@ export default function DashboardCoach() {
         "AbdominalCircumference",
         measurementData.AbdominalCircumference || "",
       );
+      fd.append("BelowNavelCircumference", measurementData.BelowNavelCircumference ?? "");
       fd.append("TopCircumference", measurementData.TopCircumference || "");
       fd.append(
         "ButtockCircumference",
@@ -497,23 +519,36 @@ export default function DashboardCoach() {
         measurementPhotos.forEach((f) => fd.append("photos", f));
       }
 
-      const res = await fetch(`${config.apiBaseUrl}/api/measurements`, {
-        method: "POST",
-        headers: {
-          ...authHeaders(),
-        },
-        body: fd,
-      });
+      const res = await fetch(
+        `${config.apiBaseUrl}/api/measurements${editingMeasurementId ? `/${editingMeasurementId}` : ""}`, {
+          method: editingMeasurementId ? "PATCH" : "POST",
+          headers: {
+            ...authHeaders(),
+            ...(editingMeasurementId ? { "Content-Type": "application/json" } : {}),
+          },
+          body: editingMeasurementId ? JSON.stringify({
+            ...measurementData, date: normalizeDate(measurementData.date),
+          }) : fd,
+        });
 
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         throw new Error(data.message || "שגיאה בשמירת המדידה");
       }
 
+      const saved = await res.json();
+      setMeasurements((previous) => editingMeasurementId
+        ? previous.map((m) => m._id === saved._id ? saved : m)
+            .sort((a, b) => b.date.localeCompare(a.date))
+        : [saved, ...previous]);
+      if (editingMeasurementId) setShowHistoryModal(true);
+      setEditingMeasurementId(null);
       showToast("המדידה נשמרה בהצלחה", "success");
       setShowMeasurementsModal(false);
     } catch (err) {
       showToast(err.message || "שגיאה בשמירת המדידה", "error");
+    } finally {
+      setSavingMeasurement(false);
     }
   };
 
@@ -1088,7 +1123,7 @@ export default function DashboardCoach() {
         <div className="modal-backdrop">
           <div className="modal measurements-modal preferences-modal" dir="rtl">
             <div className="modal-header">
-              <h2>הוספת מדידות עבור {selectedTrainee?.fullName}</h2>
+              <h2>{editingMeasurementId ? "עריכת מדידה עבור" : "הוספת מדידות עבור"} {selectedTrainee?.fullName}</h2>
               <button
                 className="close-btn"
                 onClick={() => setShowMeasurementsModal(false)}
@@ -1098,7 +1133,7 @@ export default function DashboardCoach() {
             </div>
 
             {/* ===== מדידה אחרונה ===== */}
-            {measurements.length > 0 && (
+            {!editingMeasurementId && measurements.length > 0 && (
               <div style={{ marginBottom: 24 }}>
                 <h3
                   className="section-title"
@@ -1113,12 +1148,14 @@ export default function DashboardCoach() {
                       <tr>
                         <th>תאריך</th>
                         <th>בטן</th>
+                        <th>מתחת לטבור</th>
                         <th>חזה</th>
                         <th>ישבן</th>
                         <th>משקל</th>
                         <th>אחוז שומן (%)</th>
                         <th>RMR (קק״ל ליום)</th>
                         <th>זרוע</th>
+                        <th>עריכה</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -1129,12 +1166,14 @@ export default function DashboardCoach() {
                           )}
                         </td>
                         <td>{measurements[0].AbdominalCircumference}</td>
+                        <td>{measurements[0].BelowNavelCircumference ?? "—"}</td>
                         <td>{measurements[0].TopCircumference}</td>
                         <td>{measurements[0].ButtockCircumference}</td>
                         <td>{measurements[0].BodyWeight}</td>
                         <td>{measurements[0].BodyFatPercentage ?? "—"}</td>
                         <td>{measurements[0].RMR ?? "—"}</td>
                         <td>{measurements[0].ArmCircumference}</td>
+                        <td><button type="button" className="action-btn" onClick={() => editMeasurement(measurements[0])}>עריכה</button></td>
                       </tr>
                     </tbody>
                   </table>
@@ -1158,8 +1197,8 @@ export default function DashboardCoach() {
               </div>
 
               <input
-                type="number"
-                placeholder="היקף בטן (טבור)"
+                type="text" maxLength={200}
+                aria-label="היקף בטן (טבור)" placeholder="היקף בטן (טבור)"
                 value={measurementData.AbdominalCircumference}
                 onChange={(e) =>
                   setMeasurementData((p) => ({
@@ -1169,8 +1208,15 @@ export default function DashboardCoach() {
                 }
               />
               <input
-                type="number"
-                placeholder="היקף עליון"
+                type="text" maxLength={200}
+                aria-label="מתחת לטבור"
+                placeholder="מתחת לטבור"
+                value={measurementData.BelowNavelCircumference}
+                onChange={(e) => setMeasurementData((p) => ({ ...p, BelowNavelCircumference: e.target.value }))}
+              />
+              <input
+                type="text" maxLength={200}
+                aria-label="היקף עליון" placeholder="היקף עליון"
                 value={measurementData.TopCircumference}
                 onChange={(e) =>
                   setMeasurementData((p) => ({
@@ -1180,8 +1226,8 @@ export default function DashboardCoach() {
                 }
               />
               <input
-                type="number"
-                placeholder="היקף ישבן"
+                type="text" maxLength={200}
+                aria-label="היקף ישבן" placeholder="היקף ישבן"
                 value={measurementData.ButtockCircumference}
                 onChange={(e) =>
                   setMeasurementData((p) => ({
@@ -1191,8 +1237,8 @@ export default function DashboardCoach() {
                 }
               />
               <input
-                type="number"
-                placeholder="משקל גוף"
+                type="text" maxLength={200}
+                aria-label="משקל גוף" placeholder="משקל גוף"
                 value={measurementData.BodyWeight}
                 onChange={(e) =>
                   setMeasurementData((p) => ({
@@ -1204,11 +1250,7 @@ export default function DashboardCoach() {
               <label htmlFor="measurement-body-fat">אחוז שומן (%)</label>
               <input
                 id="measurement-body-fat"
-                type="number"
-                min="0"
-                max="100"
-                step="any"
-                inputMode="decimal"
+                type="text" maxLength={200}
                 placeholder="לדוגמה: 28.5"
                 value={measurementData.BodyFatPercentage}
                 onChange={(e) =>
@@ -1223,10 +1265,7 @@ export default function DashboardCoach() {
               </label>
               <input
                 id="measurement-rmr"
-                type="number"
-                min="1"
-                step="1"
-                inputMode="numeric"
+                type="text" maxLength={200}
                 placeholder="לדוגמה: 1400"
                 value={measurementData.RMR}
                 onChange={(e) =>
@@ -1234,8 +1273,8 @@ export default function DashboardCoach() {
                 }
               />
               <input
-                type="number"
-                placeholder="היקף זרוע"
+                type="text" maxLength={200}
+                aria-label="היקף זרוע" placeholder="היקף זרוע"
                 value={measurementData.ArmCircumference}
                 onChange={(e) =>
                   setMeasurementData((p) => ({
@@ -1245,7 +1284,7 @@ export default function DashboardCoach() {
                 }
               />
               {/* תיבת העלאת תמונות – עד 3 */}
-              <div className="upload-tiles">
+              {!editingMeasurementId && <div className="upload-tiles">
                 {measurementPhotos.map((file, i) => (
                   <div key={i} className="upload-tile upload-preview">
                     <img
@@ -1284,10 +1323,10 @@ export default function DashboardCoach() {
                     <div className="upload-cta">בחרי קובץ</div>
                   </label>
                 ))}
-              </div>
+              </div>}
 
-              <button type="submit" className="update-btn">
-                שמור מדידה
+              <button type="submit" className="update-btn" disabled={savingMeasurement}>
+                {savingMeasurement ? "שומרת…" : editingMeasurementId ? "שמירת שינויים" : "שמור מדידה"}
               </button>
             </form>
           </div>
@@ -1315,6 +1354,7 @@ export default function DashboardCoach() {
                     <tr>
                       <th>תאריך</th>
                       <th>בטן/טבור (ס״מ)</th>
+                      <th>מתחת לטבור (ס״מ)</th>
                       <th>חזה/עליון (ס״מ)</th>
                       <th>ישבן/אגן (ס״מ)</th>
                       <th>משקל (ק"ג)</th>
@@ -1322,6 +1362,7 @@ export default function DashboardCoach() {
                       <th>RMR (קק״ל ליום)</th>
                       <th>זרוע (ס״מ)</th>
                       <th>תמונות</th>
+                      <th>עריכה</th>
                       <th>הסר</th>
                     </tr>
                   </thead>
@@ -1330,6 +1371,7 @@ export default function DashboardCoach() {
                       <tr key={index}>
                         <td>{new Date(m.date).toLocaleDateString("he-IL")}</td>
                         <td>{m.AbdominalCircumference}</td>
+                        <td>{m.BelowNavelCircumference ?? "—"}</td>
                         <td>{m.TopCircumference}</td>
                         <td>{m.ButtockCircumference}</td>
                         <td>{m.BodyWeight}</td>
@@ -1361,6 +1403,7 @@ export default function DashboardCoach() {
                           })()}
                         </td>
 
+                        <td><button type="button" className="action-btn" onClick={() => editMeasurement(m)} disabled={!m._id}>עריכה</button></td>
                         <td>
                           <button
                             className="action-btn delete-btn"
@@ -1503,3 +1546,4 @@ export default function DashboardCoach() {
     </div>
   );
 }
+
