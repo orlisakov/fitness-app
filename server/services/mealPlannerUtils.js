@@ -89,6 +89,14 @@ function isDairy(food) {
   return /קוטג|גבינה|יוגורט|חלב|שמנת|לבנה/.test(name);
 }
 
+// Jam is a carbohydrate alternative even when its database categories overlap.
+const isJam = (food) => /ריב[הת]|\bjam\b/i.test(food?.name || "");
+const isSlimDelis = (food) => /סלי[םמ]דלי[סש]|slimdel(?:is|ice|iss)/i.test(
+  String(food?.name || "").normalize("NFKC").replace(/[\s\p{P}]+/gu, ""),
+);
+const optionHasSlimDelis = (option) => isSlimDelis(option.food) ||
+  (option.components || []).some((part) => isSlimDelis(part.food || part));
+
 function getEffectiveMacros(food) {
   const protein = toNumber(food.protein);
   const carbs = toNumber(food.carbs);
@@ -1645,12 +1653,12 @@ class RuleBasedPlanner {
     }
 
     // מאגרים
-    const proteinPool = this.getProteinSnack(0);
+    const proteinPool = this.getProteinSnack(0).filter((food) => !isJam(food));
     const sweetsPool = this.getSweetSnack(0);
-    const fruitsPool = this.getFruitSnack(0);
+    const fruitsPool = this.getFruitSnack(0).filter((food) => !isJam(food));
     const FatsPool = this.pool(
       (f) =>
-        inCats(f, ["fat_snack", "vegan_fat"]) && bySuitability("snack", 0)(f),
+        !isJam(f) && inCats(f, ["fat_snack", "vegan_fat"]) && bySuitability("snack", 0)(f),
     );
 
     // אופציות לפי מאקרו יחיד
@@ -1663,14 +1671,24 @@ class RuleBasedPlanner {
       80,
     );
 
-    const sweetsAsCarb = buildSingleMacroOptionsWithFatCeil.call(
+    const sweetCandidates = buildSingleMacroOptionsWithFatCeil.call(
       this,
-      sweetsPool,
+      [...sweetsPool.filter((food) => !isJam(food)),
+        ...this.pool((food) => isJam(food) && food.isActive !== false && getEffectiveMacros(food).carbs > 0 && bySuitability("snack", 0)(food))],
       "carbs",
       totalTargets.carbs,
       fatCeil,
-      35,
+      Number.MAX_SAFE_INTEGER,
     );
+    // Candidates are already ranked by distance to the personal carb target.
+    // Keep one jam portion, always calculated from carbs rather than fat.
+    let keptJam = false;
+    const sweetsAsCarb = sweetCandidates.filter((option) => {
+      if (!isJam(option.food)) return true;
+      if (keptJam) return false;
+      keptJam = true;
+      return true;
+    }).slice(0, 35);
 
     const fruitsAsAlt = buildSingleMacroOptionsWithFatCeil.call(
       this,
@@ -1924,7 +1942,7 @@ class RuleBasedPlanner {
       }) : [];
     const fatCeil = Math.max(0, toNumber(totalTargets.fat, 0));
 
-    const protPool = this.getBreakfastProteinPool();
+    const protPool = this.getBreakfastProteinPool().filter((food) => mealType !== "dinner" || !isSlimDelis(food));
     const carbsPool = this.getBreakfastCarbsPool();
 
     const proteinOptions = this.buildGroupOptionsDominantWithFatCeil(
@@ -1936,7 +1954,7 @@ class RuleBasedPlanner {
     );
 
     const carbsOptions = this.buildGroupOptionsDominantWithFatCeil(
-      carbsPool,
+      mealType === "dinner" ? carbsPool.filter((food) => !isSlimDelis(food)) : carbsPool,
       "carbs",
       totalTargets.carbs,
       fatCeil,
@@ -2049,6 +2067,11 @@ class RuleBasedPlanner {
       if (proteinOptions[i].food?.isActive === false || !nut || !Number.isFinite(nut.protein) || !Number.isFinite(nut.fat) ||
           nut.protein > totalTargets.protein + 1e-7 || nut.fat > fatCeil + 1e-7) {
         proteinOptions.splice(i, 1);
+      }
+    }
+    if (mealType === "dinner") {
+      for (let i = proteinOptions.length - 1; i >= 0; i--) {
+        if (optionHasSlimDelis(proteinOptions[i])) proteinOptions.splice(i, 1);
       }
     }
     const finalProtein = proteinOptions[0] || null;
@@ -2465,3 +2488,4 @@ module.exports = {
   coalesce,
   toBool,
 };
+
